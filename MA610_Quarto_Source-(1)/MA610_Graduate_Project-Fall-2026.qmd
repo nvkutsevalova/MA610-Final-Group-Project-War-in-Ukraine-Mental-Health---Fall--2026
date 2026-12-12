@@ -1,0 +1,3695 @@
+---
+title: "Mental Health of Academic Staff in Ukraine During the Full-Scale War"
+format: docx
+execute:
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: setup-report
+#| include: false
+run_report_analysis <- function(save_figures = FALSE) {
+  figure_files <- c(
+    "Distribution of Anxiety and Depression Scores" = "figure_1.png",
+    "Mental Health Scores and Functional Difficulty" = "figure_2.png",
+    "Relationship Between Anxiety and Depression" = "figure_3.png",
+    "Mental Health Scores and Career Change Intentions" = "figure_4.png",
+    "Mental Health Scores and Institutional Support" = "figure_5.png",
+    "University Mental Health Support Programs" = "figure_6.png"
+  )
+  print <- function(x, ...) {
+    if (save_figures && inherits(x, "ggplot")) {
+      plot_title <- x$labels$title
+      if (length(plot_title) == 1 && plot_title %in% names(figure_files)) {
+        ggplot2::ggsave(filename = unname(figure_files[plot_title]),
+                        plot = x, width = 9, height = 5.5, dpi = 300)
+      }
+    }
+    base::print(x, ...)
+  }
+  #------------------------------------------------------------
+  # MA610: Introduction to Data Science
+  # Final Group Project - Fall 2026
+  #
+  # Mental Health of Academic Staff in Ukraine
+  # During the Full-Scale War
+  #------------------------------------------------------------
+
+  #------------------------------------------------------------
+  # 1. Loading required packages
+  #------------------------------------------------------------
+
+  library(tidyverse)
+  library(janitor)
+
+  ukraine_blue <- "#0057B7"
+  ukraine_yellow <- "#FFD700"
+
+  #------------------------------------------------------------
+  # 2. Importing the original dataset
+  #------------------------------------------------------------
+
+  # 2.1 Data source:
+  # 2.2 https://zenodo.org/records/20203266
+
+  data_file <- "MA610-mental_health_academic_staff_ukraine_public_use-Fall26.csv"
+  if (!file.exists(data_file)) {
+    stop("Place the original CSV dataset in the same folder as this QMD file.")
+  }
+  ukraine_raw <- read_csv(data_file, show_col_types = FALSE)
+
+  # 2.3 Standardizing variable names
+  ukraine_raw <- ukraine_raw %>%
+    clean_names()
+
+  # 2.4 Examining the imported dataset
+  print(dim(ukraine_raw))
+  print(names(ukraine_raw))
+  print(head(ukraine_raw))
+  str(ukraine_raw)
+
+  # 2.5 Summary of the original dataset
+  print(summary(ukraine_raw))
+
+  #------------------------------------------------------------
+  # 3. Checking data quality
+  #------------------------------------------------------------
+
+  # 3.1 Total number of missing values
+  print(sum(is.na(ukraine_raw)))
+
+  # 3.2 Number of missing values in each variable
+  print(colSums(is.na(ukraine_raw)))
+
+  # 3.3 Number of duplicate observations
+  print(sum(duplicated(ukraine_raw)))
+
+  # 3.4 Number of duplicate respondent IDs
+  print(sum(duplicated(ukraine_raw$respondent_id)))
+
+  # 3.5 Number of unique respondents
+  print(n_distinct(ukraine_raw$respondent_id))
+
+  #------------------------------------------------------------
+  # 4. Selecting variables for analysis
+  #------------------------------------------------------------
+
+  ukraine <- ukraine_raw %>%
+    select(
+      respondent_id,
+      age_group_public,
+      gender,
+      displacement_public,
+      gad7_total,
+      phq8_total,
+      functional_difficulty,
+      career_change_intention,
+      institutional_support_rating,
+      support_importance,
+      university_support_programs,
+      psychological_support_accessibility_rating
+    )
+
+  # 4.1 Examining the selected dataset
+  print(dim(ukraine))
+  str(ukraine)
+
+  # 4.2 Checking for missing values
+  print(colSums(is.na(ukraine)))
+
+  #------------------------------------------------------------
+  # 5. Examining unusual values and categorical levels
+  #------------------------------------------------------------
+
+  # 5.1 Examining the range of anxiety scores
+  print(range(ukraine$gad7_total))
+
+  # 5.2 Examining the range of depression scores
+  print(range(ukraine$phq8_total))
+
+  # 5.3 Checking for anxiety scores outside the valid range
+  print(sum(ukraine$gad7_total < 0 |
+        ukraine$gad7_total > 21))
+
+  # 5.4 Checking for depression scores outside the valid range
+  print(sum(ukraine$phq8_total < 0 |
+        ukraine$phq8_total > 24))
+
+  # 5.5 Examining categorical variables
+  print(table(ukraine$age_group_public))
+  print(table(ukraine$gender))
+  print(table(ukraine$displacement_public))
+  print(table(ukraine$functional_difficulty))
+  print(table(ukraine$career_change_intention))
+  print(table(ukraine$institutional_support_rating))
+  print(table(ukraine$support_importance))
+  print(table(ukraine$psychological_support_accessibility_rating))
+  print(table(ukraine$university_support_programs))
+
+  #------------------------------------------------------------
+  # 6. Converting demographic variables into factors
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      age_group_public = factor(
+        age_group_public,
+        levels = c("le_45", "ge_46"),
+        labels = c("45 or younger", "46 or older"),
+        ordered = TRUE
+      ),
+      
+      gender = factor(
+        gender,
+        levels = c("female", "male"),
+        labels = c("Female", "Male")
+      ),
+      
+      displacement_public = factor(
+        displacement_public,
+        levels = c("stayed", "displaced"),
+        labels = c("Non-displaced", "Displaced")
+      )
+    )
+
+  #------------------------------------------------------------
+  # 6.1 Recoding functional difficulty
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      functional_difficulty = factor(
+        functional_difficulty,
+        levels = c(0, 1, 2, 3),
+        labels = c(
+          "Not difficult",
+          "Somewhat difficult",
+          "Very difficult",
+          "Extremely difficult"
+        ),
+        ordered = TRUE
+      )
+    )
+
+  # 6.2 Verifying the transformation
+  print(table(ukraine$functional_difficulty, useNA = "ifany"))
+
+  #------------------------------------------------------------
+  # 6.3 Recoding career change intention
+  #------------------------------------------------------------
+
+  # 6.4 Constructing an ordinal variable for career change intention
+  # 6.5 Code 99 represents "Prefer not to say"
+  ukraine <- ukraine %>%
+    mutate(
+      career_change_ordinal = case_when(
+        career_change_intention == 99 ~ NA_real_,
+        TRUE ~ career_change_intention
+      )
+    )
+
+  # 6.6 Converting the constructed variable into an ordered factor
+  ukraine <- ukraine %>%
+    mutate(
+      career_change_ordinal = factor(
+        career_change_ordinal,
+        levels = c(0, 1, 2, 3),
+        labels = c(
+          "Almost never",
+          "Rarely",
+          "Often",
+          "Extremely often/always"
+        ),
+        ordered = TRUE
+      )
+    )
+
+  # 6.7 Preserving all original response categories
+  ukraine <- ukraine %>%
+    mutate(
+      career_change_intention = factor(
+        career_change_intention,
+        levels = c(0, 1, 2, 3, 99),
+        labels = c(
+          "Almost never",
+          "Rarely",
+          "Often",
+          "Extremely often/always",
+          "Prefer not to say"
+        )
+      )
+    )
+
+  # 6.8 Verifying both variables
+  print(table(ukraine$career_change_intention, useNA = "ifany"))
+  print(table(ukraine$career_change_ordinal, useNA = "ifany"))
+
+  #------------------------------------------------------------
+  # 6.9 Constructing institutional support level
+  #------------------------------------------------------------
+
+  # 6.10 Combining six original levels into three categories
+
+  ukraine <- ukraine %>%
+    mutate(
+      institutional_support_level = case_when(
+        institutional_support_rating %in% c(0, 1) ~ "Low",
+        institutional_support_rating %in% c(2, 3) ~ "Moderate",
+        institutional_support_rating %in% c(4, 5) ~ "High",
+        TRUE ~ NA_character_
+      )
+    )
+
+  # 6.11 Converting the constructed variable into an ordered factor
+
+  ukraine <- ukraine %>%
+    mutate(
+      institutional_support_level = factor(
+        institutional_support_level,
+        levels = c("Low", "Moderate", "High"),
+        ordered = TRUE
+      )
+    )
+
+  # 6.12 Converting the original rating into an ordered factor
+
+  ukraine <- ukraine %>%
+    mutate(
+      institutional_support_rating = factor(
+        institutional_support_rating,
+        levels = 0:5,
+        ordered = TRUE
+      )
+    )
+
+  # 6.13 Verifying the transformation
+
+  print(table(ukraine$institutional_support_rating,
+        ukraine$institutional_support_level,
+        useNA = "ifany"))
+  #------------------------------------------------------------
+  # 6.14 Recoding importance of support
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      support_importance = factor(
+        support_importance,
+        levels = c(0, 1, 2, 3, 4),
+        labels = c(
+          "Absolutely not important",
+          "Not important",
+          "Neutral",
+          "Important",
+          "Very important"
+        ),
+        ordered = TRUE
+      )
+    )
+
+  # 6.15 Verifying the transformation
+  print(table(ukraine$support_importance, useNA = "ifany"))
+
+  #------------------------------------------------------------
+  # 6.16 Recoding university support programs
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      university_support_programs = factor(
+        university_support_programs,
+        levels = c(0, 1, 2, 3, 99),
+        labels = c(
+          "No and not needed",
+          "No but needed",
+          "Yes but ineffective",
+          "Yes and effective",
+          "Do not know"
+        )
+      )
+    )
+
+  # 6.17 Verifying the transformation
+  print(table(ukraine$university_support_programs,
+        useNA = "ifany"))
+
+  #------------------------------------------------------------
+  # 6.18 Constructing psychological support accessibility level
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      psychological_support_accessibility_level = case_when(
+        psychological_support_accessibility_rating %in%
+          c(0, 1) ~ "Low",
+        
+        psychological_support_accessibility_rating %in%
+          c(2, 3) ~ "Moderate",
+        
+        psychological_support_accessibility_rating %in%
+          c(4, 5) ~ "High",
+        
+        TRUE ~ NA_character_
+      )
+    )
+
+  # 6.19 Converting the constructed variable into an ordered factor
+  ukraine <- ukraine %>%
+    mutate(
+      psychological_support_accessibility_level = factor(
+        psychological_support_accessibility_level,
+        levels = c("Low", "Moderate", "High"),
+        ordered = TRUE
+      )
+    )
+
+  # 6.20 Converting the original rating into an ordered factor
+  ukraine <- ukraine %>%
+    mutate(
+      psychological_support_accessibility_rating = factor(
+        psychological_support_accessibility_rating,
+        levels = 0:5,
+        ordered = TRUE
+      )
+    )
+
+  # 6.21 Verifying the transformation
+  print(table(
+    ukraine$psychological_support_accessibility_rating,
+    ukraine$psychological_support_accessibility_level,
+    useNA = "ifany"
+  ))
+
+  #------------------------------------------------------------
+  # 6.22 Constructing anxiety and depression severity variables
+  #------------------------------------------------------------
+
+  ukraine <- ukraine %>%
+    mutate(
+      anxiety_severity = case_when(
+        gad7_total >= 0  & gad7_total <= 4  ~ "Minimal",
+        gad7_total >= 5  & gad7_total <= 9  ~ "Mild",
+        gad7_total >= 10 & gad7_total <= 14 ~ "Moderate",
+        gad7_total >= 15 & gad7_total <= 21 ~ "Severe",
+        TRUE ~ NA_character_
+      ),
+      
+      depression_severity = case_when(
+        phq8_total >= 0  & phq8_total <= 4  ~ "Minimal",
+        phq8_total >= 5  & phq8_total <= 9  ~ "Mild",
+        phq8_total >= 10 & phq8_total <= 14 ~ "Moderate",
+        phq8_total >= 15 & phq8_total <= 19 ~ "Moderately severe",
+        phq8_total >= 20 & phq8_total <= 24 ~ "Severe",
+        TRUE ~ NA_character_
+      )
+    )
+
+  # 6.23 Converting constructed variables into ordered factors
+  ukraine <- ukraine %>%
+    mutate(
+      anxiety_severity = factor(
+        anxiety_severity,
+        levels = c(
+          "Minimal",
+          "Mild",
+          "Moderate",
+          "Severe"
+        ),
+        ordered = TRUE
+      ),
+      
+      depression_severity = factor(
+        depression_severity,
+        levels = c(
+          "Minimal",
+          "Mild",
+          "Moderate",
+          "Moderately severe",
+          "Severe"
+        ),
+        ordered = TRUE
+      )
+    )
+
+  # 6.24 Verifying constructed variables
+  print(table(ukraine$anxiety_severity, useNA = "ifany"))
+  print(table(ukraine$depression_severity, useNA = "ifany"))
+
+  #------------------------------------------------------------
+  # 6.25 Verifying the prepared dataset
+  #------------------------------------------------------------
+
+  # 6.26 Dimensions before and after data preparation
+  print(dim(ukraine_raw))
+  print(dim(ukraine))
+
+  # 6.27 Examining variable names and types
+  print(names(ukraine))
+  str(ukraine)
+
+  # 6.28 Checking for missing values
+  print(colSums(is.na(ukraine)))
+
+  # 6.29 Checking for duplicate observations
+  print(sum(duplicated(ukraine)))
+
+  # 6.30 Checking for duplicate respondent IDs
+  print(sum(duplicated(ukraine$respondent_id)))
+
+  # 6.31 Number of unique respondents
+  print(n_distinct(ukraine$respondent_id))
+
+  #------------------------------------------------------------
+  # 7. Descriptive statistics for categorical variables
+  #------------------------------------------------------------
+
+  categorical_long <- ukraine %>%
+    select(
+      age_group_public,
+      gender,
+      displacement_public,
+      functional_difficulty,
+      career_change_intention,
+      institutional_support_level,
+      support_importance,
+      university_support_programs,
+      psychological_support_accessibility_level,
+      anxiety_severity,
+      depression_severity
+    ) %>%
+    mutate(across(everything(), as.character)) %>%
+    pivot_longer(
+      cols = everything(),
+      names_to = "variable",
+      values_to = "category"
+    )
+
+  # 7.1 Calculating frequencies and percentages
+  categorical_statistics <- categorical_long %>%
+    group_by(variable, category) %>%
+    summarize(
+      frequency = n(),
+      .groups = "drop"
+    ) %>%
+    group_by(variable) %>%
+    mutate(
+      percentage = round(
+        frequency / sum(frequency) * 100, 2
+      )
+    ) %>%
+    ungroup()
+
+  # 7.2 Displaying all descriptive statistics
+  print(categorical_statistics, n = Inf, width = Inf)
+
+
+  # 7.3 Verifying the total frequency and percentage
+  # 7.4 for each categorical variable
+
+  print(categorical_statistics %>%
+    group_by(variable) %>%
+    summarize(
+      total_frequency = sum(frequency),
+      total_percentage = sum(percentage),
+      .groups = "drop"
+    ))
+
+  #------------------------------------------------------------
+  # 8. Quantitative descriptive statistics and exploratory data analysis
+  #------------------------------------------------------------
+
+  ukraine_long <- ukraine %>%
+    pivot_longer(
+      cols = c(gad7_total, phq8_total),
+      names_to = "mental_health_indicator",
+      values_to = "score"
+    ) %>%
+    mutate(
+      mental_health_indicator = factor(
+        mental_health_indicator,
+        levels = c("gad7_total", "phq8_total"),
+        labels = c(
+          "Anxiety (GAD-7)",
+          "Depression (PHQ-8)"
+        )
+      )
+    )
+
+  print(dim(ukraine_long))
+  print(head(ukraine_long))
+
+  #------------------------------------------------------------
+  # 8.1 Descriptive statistics for quantitative variables
+  #------------------------------------------------------------
+
+  descriptive_statistics <- ukraine_long %>%
+    group_by(mental_health_indicator) %>%
+    summarize(
+      n = sum(!is.na(score)),
+      mean = mean(score, na.rm = TRUE),
+      median = median(score, na.rm = TRUE),
+      sd = sd(score, na.rm = TRUE),
+      min = min(score, na.rm = TRUE),
+      Q1 = quantile(score, 0.25, na.rm = TRUE),
+      Q3 = quantile(score, 0.75, na.rm = TRUE),
+      max = max(score, na.rm = TRUE),
+      IQR = IQR(score, na.rm = TRUE),
+      range = max(score, na.rm = TRUE) -
+        min(score, na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  print(as.data.frame(descriptive_statistics))
+
+  #------------------------------------------------------------
+  # 8.2 Histograms of anxiety and depression scores
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long,
+    aes(
+      x = score,
+      fill = mental_health_indicator,
+      color = mental_health_indicator
+    )
+  ) +
+    geom_histogram(
+      binwidth = 1,
+      boundary = -0.5,
+      linewidth = 0.4
+    ) +
+    scale_fill_manual(
+      values = c(
+        "Anxiety (GAD-7)" = ukraine_blue,
+        "Depression (PHQ-8)" = ukraine_yellow
+      )
+    ) +
+    scale_color_manual(
+      values = c(
+        "Anxiety (GAD-7)" = ukraine_yellow,
+        "Depression (PHQ-8)" = ukraine_blue
+      )
+    ) +
+    facet_wrap(
+      ~ mental_health_indicator,
+      scales = "free_x",
+      ncol = 2
+    ) +
+    scale_x_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Distribution of Anxiety and Depression Scores",
+      subtitle = "Academic Staff in Ukraine",
+      x = "Mental Health Score",
+      y = "Frequency"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold"),
+      legend.position = "none"
+    ))
+  #------------------------------------------------------------
+  # 8.3 Boxplots of anxiety and depression scores
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long,
+    aes(
+      x = mental_health_indicator,
+      y = score,
+      fill = mental_health_indicator
+    )
+  ) +
+    geom_boxplot(
+      width = 0.5,
+      alpha = 0.75
+    ) +
+    stat_summary(
+      fun = mean,
+      geom = "point",
+      shape = 18,
+      size = 3,
+      color = "black"
+    ) +
+    scale_fill_manual(
+      values = c(ukraine_blue, ukraine_yellow)
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Anxiety and Depression Scores",
+      subtitle = "Black diamonds represent mean scores",
+      x = NULL,
+      y = "Mental Health Score"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 8.4 Identifying potential outliers
+  #------------------------------------------------------------
+
+  outlier_statistics <- ukraine_long %>%
+    group_by(mental_health_indicator) %>%
+    summarize(
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      IQR = IQR(score),
+      lower_fence = Q1 - 1.5 * IQR,
+      upper_fence = Q3 + 1.5 * IQR,
+      lower_outliers = sum(score < lower_fence),
+      upper_outliers = sum(score > upper_fence),
+      total_outliers = lower_outliers + upper_outliers,
+      .groups = "drop"
+    )
+
+  print(as.data.frame(outlier_statistics))
+
+  #------------------------------------------------------------
+  # 8.5 Distribution of anxiety severity
+  #------------------------------------------------------------
+
+  anxiety_summary <- categorical_statistics %>%
+    filter(variable == "anxiety_severity") %>%
+    transmute(anxiety_severity = factor(category,
+      levels = levels(ukraine$anxiety_severity)), frequency, percentage) %>%
+    arrange(anxiety_severity)
+
+  print(as.data.frame(anxiety_summary))
+
+  print(ggplot(
+    anxiety_summary,
+    aes(
+      x = anxiety_severity,
+      y = percentage,
+      fill = anxiety_severity
+    )
+  ) +
+    geom_col(width = 0.65) +
+    geom_text(
+      aes(label = paste0(percentage, "%")),
+      vjust = -0.5,
+      size = 4
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_y_continuous(
+      limits = c(0, 50),
+      breaks = seq(0, 50, by = 10)
+    ) +
+    labs(
+      title = "Distribution of Anxiety Severity",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Anxiety Severity (GAD-7)",
+      y = "Percentage of Respondents"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 8.6 Distribution of depression severity
+  #------------------------------------------------------------
+
+  depression_summary <- categorical_statistics %>%
+    filter(variable == "depression_severity") %>%
+    transmute(depression_severity = factor(category,
+      levels = levels(ukraine$depression_severity)), frequency, percentage) %>%
+    arrange(depression_severity)
+
+  print(as.data.frame(depression_summary))
+
+  print(ggplot(
+    depression_summary,
+    aes(
+      x = depression_severity,
+      y = percentage,
+      fill = depression_severity
+    )
+  ) +
+    geom_col(width = 0.65) +
+    geom_text(
+      aes(label = paste0(percentage, "%")),
+      vjust = -0.5,
+      size = 4
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#D57B53",
+        "#C65C55"
+      )
+    ) +
+    scale_y_continuous(
+      limits = c(0, 50),
+      breaks = seq(0, 50, by = 10)
+    ) +
+    scale_x_discrete(
+      labels = c(
+        "Minimal",
+        "Mild",
+        "Moderate",
+        "Moderately\nsevere",
+        "Severe"
+      )
+    ) +
+    labs(
+      title = "Distribution of Depression Severity",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Depression Severity (PHQ-8)",
+      y = "Percentage of Respondents"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold")
+    ))
+  #------------------------------------------------------------
+  # 8.7 Distribution of functional difficulty
+  #------------------------------------------------------------
+
+  functional_summary <- categorical_statistics %>%
+    filter(variable == "functional_difficulty") %>%
+    transmute(functional_difficulty = factor(category,
+      levels = levels(ukraine$functional_difficulty)), frequency, percentage) %>%
+    arrange(functional_difficulty)
+
+  print(as.data.frame(functional_summary))
+
+  print(ggplot(
+    functional_summary,
+    aes(
+      x = functional_difficulty,
+      y = percentage,
+      fill = functional_difficulty
+    )
+  ) +
+    geom_col(width = 0.65) +
+    geom_text(
+      aes(label = paste0(percentage, "%")),
+      vjust = -0.5,
+      size = 4
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_y_continuous(
+      limits = c(0, 70),
+      breaks = seq(0, 70, by = 10)
+    ) +
+    scale_x_discrete(
+      labels = c(
+        "Not\ndifficult",
+        "Somewhat\ndifficult",
+        "Very\ndifficult",
+        "Extremely\ndifficult"
+      )
+    ) +
+    labs(
+      title = "Distribution of Functional Difficulty",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Level of Functional Difficulty",
+      y = "Percentage of Respondents"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 9. Research Question 1: Displacement and functional difficulty
+  #------------------------------------------------------------
+
+  displacement_statistics <- ukraine_long %>%
+    group_by(
+      displacement_public,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(displacement_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 9.1 Comparing anxiety and depression scores by displacement status
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long,
+    aes(
+      x = displacement_public,
+      y = score,
+      fill = displacement_public
+    )
+  ) +
+    geom_boxplot(
+      width = 0.55,
+      alpha = 0.75
+    ) +
+    stat_summary(
+      fun = mean,
+      geom = "point",
+      shape = 18,
+      size = 3,
+      color = "black"
+    ) +
+    facet_wrap(
+      ~ mental_health_indicator,
+      ncol = 2
+    ) +
+    scale_fill_manual(
+      values = c(
+        "Non-displaced" = ukraine_blue,
+        "Displaced" = ukraine_yellow
+      )
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Anxiety and Depression by Displacement Status",
+      subtitle = "Black diamonds represent mean scores",
+      x = "Displacement Status",
+      y = "Mental Health Score"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 9.2 Descriptive statistics by functional difficulty
+  #------------------------------------------------------------
+
+  functional_statistics <- ukraine_long %>%
+    group_by(
+      functional_difficulty,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(functional_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+  #------------------------------------------------------------
+  # 9.3 Contingency table of displacement status and functional difficulty
+  #------------------------------------------------------------
+
+  functional_table <- table(
+    ukraine$displacement_public,
+    ukraine$functional_difficulty
+  )
+  print(functional_table)
+
+  combined_statistics <- ukraine_long %>%
+    group_by(
+      displacement_public,
+      functional_difficulty,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(combined_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 9.4 Comparing mental health scores by displacement status and functional difficulty
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long,
+    aes(
+      x = functional_difficulty,
+      y = score,
+      fill = functional_difficulty
+    )
+  ) +
+    geom_boxplot(
+      width = 0.6,
+      alpha = 0.75
+    ) +
+    stat_summary(
+      fun = mean,
+      geom = "point",
+      shape = 18,
+      size = 2.5,
+      color = "black"
+    ) +
+    facet_grid(
+      mental_health_indicator ~ displacement_public
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_x_discrete(
+      labels = c(
+        "Not\ndifficult",
+        "Somewhat\ndifficult",
+        "Very\ndifficult",
+        "Extremely\ndifficult"
+      )
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Mental Health Scores and Functional Difficulty",
+      subtitle = "Comparison by displacement status",
+      x = "Level of Functional Difficulty",
+      y = "Mental Health Score"
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold"),
+      axis.text.x = element_text(size = 9)
+    ))
+
+  # 9.5 Calculating conditional percentages of functional
+  # 9.6 difficulty within each displacement group
+  print(round(prop.table(functional_table, margin = 1) * 100, 2))
+
+  #------------------------------------------------------------
+  # 10. Research Question 2: Mental health, career intentions and support
+  #------------------------------------------------------------
+
+  # 10.1 Pearson correlation coefficient
+  print(cor(
+    ukraine$gad7_total,
+    ukraine$phq8_total,
+    method = "pearson"
+  ))
+
+  # 10.2 Spearman rank correlation coefficient
+  print(cor(
+    ukraine$gad7_total,
+    ukraine$phq8_total,
+    method = "spearman"
+  ))
+
+  #------------------------------------------------------------
+  # 10.3 Scatterplot of anxiety and depression scores
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine,
+    aes(x = gad7_total, y = phq8_total)
+  ) +
+    geom_jitter(
+      position = position_jitter(
+        width = 0.15,
+        height = 0.15,
+        seed = 123
+      ),
+      color = ukraine_blue,
+      alpha = 0.5,
+      size = 2
+    ) +
+    geom_smooth(
+      method = "lm",
+      formula = y ~ x,
+      se = FALSE,
+      color = "gray25",
+      linewidth = 2
+    ) +
+    geom_smooth(
+      method = "lm", formula = y ~ x, se = FALSE,
+      color = ukraine_yellow, linewidth = 1
+    ) +
+    scale_x_continuous(
+      breaks = seq(0, 21, by = 3)
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Relationship Between Anxiety and Depression",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Anxiety Score (GAD-7)",
+      y = "Depression Score (PHQ-8)"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      plot.title = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 10.4 Mental health scores by career change intention
+  #------------------------------------------------------------
+
+  career_statistics <- ukraine_long %>%
+    filter(!is.na(career_change_ordinal)) %>%
+    group_by(
+      career_change_ordinal,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(career_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 10.5 Mental health scores by institutional support level
+  #------------------------------------------------------------
+
+  support_statistics <- ukraine_long %>%
+    group_by(
+      institutional_support_level,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(support_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 10.6 Comparing anxiety and depression scores by career change intention
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long %>%
+      filter(!is.na(career_change_ordinal)),
+    aes(
+      x = career_change_ordinal,
+      y = score,
+      fill = career_change_ordinal
+    )
+  ) +
+    geom_boxplot(
+      width = 0.6,
+      alpha = 0.75
+    ) +
+    stat_summary(
+      fun = mean,
+      geom = "point",
+      shape = 18,
+      size = 3,
+      color = "black"
+    ) +
+    facet_wrap(
+      ~ mental_health_indicator,
+      ncol = 2
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_x_discrete(
+      labels = c(
+        "Almost\nnever",
+        "Rarely",
+        "Often",
+        "Extremely\noften/always"
+      )
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Mental Health Scores and Career Change Intentions",
+      subtitle = "Academic Staff in Ukraine (n = 417)",
+      x = "Frequency of Thoughts About Changing Jobs",
+      y = "Mental Health Score",
+      caption = "Black diamonds represent mean scores."
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold"),
+      axis.text.x = element_text(size = 9)
+    ))
+
+  #------------------------------------------------------------
+  # 10.7 Comparing anxiety and depression scores by institutional support level
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine_long,
+    aes(
+      x = institutional_support_level,
+      y = score,
+      fill = institutional_support_level
+    )
+  ) +
+    geom_boxplot(
+      width = 0.6,
+      alpha = 0.75
+    ) +
+    stat_summary(
+      fun = mean,
+      geom = "point",
+      shape = 18,
+      size = 3,
+      color = "black"
+    ) +
+    facet_wrap(
+      ~ mental_health_indicator,
+      ncol = 2
+    ) +
+    scale_fill_manual(
+      values = c(
+        "Low" = "#C65C55",
+        "Moderate" = "#FFD700",
+        "High" = "#529580"
+      )
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Mental Health Scores and Institutional Support",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Perceived Institutional Support Level",
+      y = "Mental Health Score",
+      caption = "Black diamonds represent mean scores."
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 10.8 Relationship between institutional support and career change intentions
+  #------------------------------------------------------------
+
+  support_career_table <- table(
+    ukraine$institutional_support_level,
+    ukraine$career_change_ordinal
+  )
+
+  # 10.9 Contingency table
+  print(support_career_table)
+
+  # 10.10 Marginal frequencies
+  print(addmargins(support_career_table))
+
+  # 10.11 Conditional percentages within each support level
+  print(round(
+    prop.table(support_career_table, margin = 1) * 100,
+    2
+  ))
+
+  #------------------------------------------------------------
+  # 10.12 Distribution of career change intentions within each institutional support level
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine %>%
+      filter(!is.na(career_change_ordinal)),
+    aes(
+      x = institutional_support_level,
+      fill = career_change_ordinal
+    )
+  ) +
+    geom_bar(
+      position = "fill",
+      width = 0.65,
+      color = "white"
+    ) +
+    scale_fill_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_y_continuous(
+      labels = scales::percent_format(accuracy = 1),
+      breaks = seq(0, 1, by = 0.2)
+    ) +
+    labs(
+      title = "Career Change Intentions by Institutional Support",
+      subtitle = "Academic Staff in Ukraine (n = 417)",
+      x = "Perceived Institutional Support Level",
+      y = "Percentage of Respondents",
+      fill = "Career Change Intention"
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      plot.title = element_text(face = "bold"),
+      legend.position = "bottom",
+      legend.title = element_text(face = "bold")
+    ) +
+    guides(
+      fill = guide_legend(nrow = 2)
+    ))
+
+  #------------------------------------------------------------
+  # 10.13 Combined descriptive statistics for Research Question 2
+  #------------------------------------------------------------
+
+  support_career_statistics <- ukraine_long %>%
+    filter(!is.na(career_change_ordinal)) %>%
+    group_by(
+      institutional_support_level,
+      career_change_ordinal,
+      mental_health_indicator
+    ) %>%
+    summarize(
+      n = n(),
+      mean = mean(score),
+      median = median(score),
+      sd = sd(score),
+      min = min(score),
+      Q1 = quantile(score, 0.25),
+      Q3 = quantile(score, 0.75),
+      max = max(score),
+      IQR = IQR(score),
+      .groups = "drop"
+    )
+
+  print(support_career_statistics %>%
+    mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 10.14 Correlation analysis by institutional support and career change intention
+  #------------------------------------------------------------
+
+  grouped_correlation <- ukraine %>%
+    filter(!is.na(career_change_ordinal)) %>%
+    group_by(
+      institutional_support_level,
+      career_change_ordinal
+    ) %>%
+    summarize(
+      n = n(),
+      pearson_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "pearson"
+      ),
+      spearman_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "spearman"
+      ),
+      .groups = "drop"
+    )
+
+  print(grouped_correlation %>%
+    mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 10.15 Relationship between anxiety and depression by institutional support level
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine,
+    aes(
+      x = gad7_total,
+      y = phq8_total,
+      color = institutional_support_level
+    )
+  ) +
+    geom_jitter(
+      position = position_jitter(
+        width = 0.15,
+        height = 0.15,
+        seed = 123
+      ),
+      alpha = 0.6,
+      size = 2
+    ) +
+    geom_smooth(
+      method = "lm",
+      formula = y ~ x,
+      se = FALSE,
+      color = "black",
+      linewidth = 0.8
+    ) +
+    facet_wrap(
+      ~ institutional_support_level,
+      ncol = 3
+    ) +
+    scale_color_manual(
+      values = c(
+        "Low" = "#C65C55",
+        "Moderate" = "#FFD700",
+        "High" = "#529580"
+      )
+    ) +
+    scale_x_continuous(
+      breaks = seq(0, 21, by = 3)
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Anxiety and Depression by Institutional Support",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Anxiety Score (GAD-7)",
+      y = "Depression Score (PHQ-8)"
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 10.16 Correlation coefficients by institutional support
+  #------------------------------------------------------------
+
+  support_correlation <- ukraine %>%
+    group_by(institutional_support_level) %>%
+    summarize(
+      n = n(),
+      pearson_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "pearson"
+      ),
+      spearman_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "spearman"
+      ),
+      .groups = "drop"
+    )
+
+  print(support_correlation %>%
+    mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 10.17 Relationship between anxiety and depression by career change intention
+  #------------------------------------------------------------
+
+  print(ggplot(
+    ukraine %>%
+      filter(!is.na(career_change_ordinal)),
+    aes(
+      x = gad7_total,
+      y = phq8_total,
+      color = career_change_ordinal
+    )
+  ) +
+    geom_jitter(
+      position = position_jitter(
+        width = 0.15,
+        height = 0.15,
+        seed = 123
+      ),
+      alpha = 0.6,
+      size = 2
+    ) +
+    geom_smooth(
+      method = "lm",
+      formula = y ~ x,
+      se = FALSE,
+      color = "black",
+      linewidth = 0.8
+    ) +
+    facet_wrap(
+      ~ career_change_ordinal,
+      ncol = 2
+    ) +
+    scale_color_manual(
+      values = c(
+        "#529580",
+        "#FFD700",
+        "#DB9953",
+        "#C65C55"
+      )
+    ) +
+    scale_x_continuous(
+      breaks = seq(0, 21, by = 3)
+    ) +
+    scale_y_continuous(
+      breaks = seq(0, 24, by = 3)
+    ) +
+    labs(
+      title = "Anxiety and Depression by Career Change Intention",
+      subtitle = "Academic Staff in Ukraine (n = 417)",
+      x = "Anxiety Score (GAD-7)",
+      y = "Depression Score (PHQ-8)"
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold"),
+      strip.text = element_text(face = "bold")
+    ))
+
+  #------------------------------------------------------------
+  # 10.18 Correlation coefficients by career change intention
+  #------------------------------------------------------------
+
+  career_correlation <- ukraine %>%
+    filter(!is.na(career_change_ordinal)) %>%
+    group_by(career_change_ordinal) %>%
+    summarize(
+      n = n(),
+      pearson_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "pearson"
+      ),
+      spearman_r = cor(
+        gad7_total,
+        phq8_total,
+        method = "spearman"
+      ),
+      .groups = "drop"
+    )
+
+  print(career_correlation %>%
+    mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+    as.data.frame())
+
+  #------------------------------------------------------------
+  # 11. Additional analysis for practical recommendations
+  #------------------------------------------------------------
+
+  importance_summary <- categorical_statistics %>%
+    filter(variable == "support_importance") %>%
+    transmute(support_importance = factor(category,
+      levels = levels(ukraine$support_importance)), frequency, percentage) %>%
+    arrange(support_importance)
+
+  print(as.data.frame(importance_summary))
+
+  programs_summary <- categorical_statistics %>%
+    filter(variable == "university_support_programs") %>%
+    transmute(university_support_programs = factor(category,
+      levels = levels(ukraine$university_support_programs)), frequency, percentage) %>%
+    arrange(university_support_programs)
+
+  print(as.data.frame(programs_summary))
+
+  print(ggplot(
+    programs_summary,
+    aes(
+      x = percentage,
+      y = reorder(university_support_programs, percentage),
+      fill = university_support_programs
+    )
+  ) +
+    geom_col(width = 0.65) +
+    geom_text(
+      aes(label = paste0(percentage, "%")),
+      hjust = -0.15,
+      size = 4
+    ) +
+    scale_fill_manual(
+      values = c(
+        "No and not needed" = "#A0A0A0",
+        "No but needed" = "#C65C55",
+        "Yes but ineffective" = "#FFD700",
+        "Yes and effective" = "#529580",
+        "Do not know" = "#346686"
+      )
+    ) +
+    scale_x_continuous(
+      limits = c(0, 35),
+      breaks = seq(0, 35, by = 5)
+    ) +
+    labs(
+      title = "University Mental Health Support Programs",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Percentage of Respondents",
+      y = NULL
+    ) +
+    theme_bw(base_size = 13) +
+    theme(
+      legend.position = "none",
+      plot.title = element_text(face = "bold")
+    ))
+
+  accessibility_summary <- categorical_statistics %>%
+    filter(variable == "psychological_support_accessibility_level") %>%
+    transmute(psychological_support_accessibility_level = factor(category,
+      levels = levels(ukraine$psychological_support_accessibility_level)), frequency, percentage) %>%
+    arrange(psychological_support_accessibility_level)
+
+  print(as.data.frame(accessibility_summary))
+
+  support_accessibility_long <- ukraine %>%
+    select(
+      institutional_support_level,
+      psychological_support_accessibility_level
+    ) %>%
+    pivot_longer(
+      cols = everything(),
+      names_to = "support_indicator",
+      values_to = "support_level"
+    ) %>%
+    mutate(
+      support_indicator = factor(
+        support_indicator,
+        levels = c(
+          "institutional_support_level",
+          "psychological_support_accessibility_level"
+        ),
+        labels = c(
+          "Institutional Support",
+          "Psychological Support Accessibility"
+        )
+      )
+    )
+
+  support_accessibility_summary <- support_accessibility_long %>%
+    group_by(support_indicator, support_level) %>%
+    summarize(
+      frequency = n(),
+      .groups = "drop"
+    ) %>%
+    group_by(support_indicator) %>%
+    mutate(
+      percentage = round(frequency / sum(frequency) * 100, 2)
+    ) %>%
+    ungroup()
+
+  print(as.data.frame(support_accessibility_summary))
+
+  print(ggplot(
+    support_accessibility_summary,
+    aes(
+      x = support_level,
+      y = percentage,
+      fill = support_indicator
+    )
+  ) +
+    geom_col(
+      position = position_dodge(width = 0.8),
+      width = 0.7, color = "gray30", linewidth = 0.3
+    ) +
+    geom_text(
+      aes(label = paste0(percentage, "%")),
+      position = position_dodge(width = 0.8),
+      vjust = -0.5,
+      size = 3.5
+    ) +
+    scale_fill_manual(
+      values = c(
+        "Institutional Support" = ukraine_blue,
+        "Psychological Support Accessibility" = ukraine_yellow
+      )
+    ) +
+    scale_y_continuous(
+      limits = c(0, 50),
+      breaks = seq(0, 50, by = 10)
+    ) +
+    labs(
+      title = "Institutional Support and Psychological Support Accessibility",
+      subtitle = "Academic Staff in Ukraine (n = 430)",
+      x = "Perceived Support Level",
+      y = "Percentage of Respondents",
+      fill = "Support Indicator"
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      legend.position = "bottom",
+      plot.title = element_text(face = "bold")
+    ))
+
+}
+if (!all(file.exists(paste0("figure_", 1:6, ".png")))) {
+  run_report_analysis(save_figures = TRUE)
+}
+```
+
+MA610: Introduction to Data Science · Fall 2026
+
+Instructor: Emmanuel Thompson
+
+Frank Hanagan — MS in Data Science
+
+Natalya V. Kutsevalova — MS in Data Science
+
+Submission date: December 13, 2026 (confirm)
+
+{{< pagebreak >}}
+
+## INTRODUCTION
+
+### Background of Study
+
+The full-scale war in Ukraine has affected many aspects of everyday life, including higher education. Academic staff have had to continue their professional responsibilities while adapting to displacement, interruptions in teaching, and difficult living conditions. These circumstances may affect their mental health and their ability to perform daily activities. We believe that it is important to examine the mental health of academic staff and identify areas where additional support may be needed (Tsybuliak et al., 2026).
+
+### Purpose of the Study
+
+The purpose of our study is to examine anxiety and depression among academic staff in Ukraine during the full-scale war. We focus on the differences in mental health scores by displacement status and functional difficulty, and on the relationships between mental health, career change intentions, and institutional support. Based on our findings, we provide practical recommendations to improve psychological support for academic staff.
+
+### Research Questions
+
+1. How do anxiety and depression scores differ by displacement status and level of functional difficulty?
+
+2. How are anxiety and depression related, and how do scores vary with career change intentions and institutional support?
+
+## DATA AND METHODS
+
+### Data Source and Preparation
+
+We used the public-use dataset and its codebook provided by Tsybuliak et al. (2026) through Zenodo. One observation represents one academic staff member. The original dataset contains 430 observations and 40 variables. We selected 12 fields relevant to our study, including the anonymous respondent ID, age group, gender, displacement status, anxiety and depression scores, functional difficulty, career change intention, institutional support rating, importance of support, availability and effectiveness of university support programs, and accessibility of psychological support.
+
+Anxiety was measured using the seven-item Generalized Anxiety Disorder scale (GAD-7), with scores from 0 to 21. Depression was measured using the eight-item Patient Health Questionnaire (PHQ-8), with scores from 0 to 24. Higher scores indicate greater symptom severity, not a clinical diagnosis (Spitzer et al., 2006; Kroenke et al., 2009). Displacement status distinguishes staff who stayed from those displaced within Ukraine or abroad; the public-use data do not distinguish the two types of displacement.
+
+We standardized variable names, checked for missing values, duplicate observations and respondent IDs, and examined the ranges and categories of selected variables. The selected fields had no missing values, and the scores were within their valid ranges. No respondents were removed or values imputed. We converted categorical variables into factors and used ordered factors when categories had a meaningful order.
+
+We constructed five variables: anxiety severity, depression severity, ordinal career change intention, institutional support level, and psychological support accessibility level. Anxiety severity has four categories (0–4, 5–9, 10–14, 15–21); depression severity has five (0–4, 5–9, 10–14, 15–19, 20–24). Support and accessibility ratings were grouped into low (0–1), moderate (2–3), and high (4–5) to simplify comparisons. Functional difficulty has four ordered categories. Career intention has four substantive categories and a fifth response, “Prefer not to say.” We retained this response for frequency summaries but treated code 99 as missing in the ordinal version because it does not represent a frequency of career change thoughts. The prepared dataset contains 430 observations and 17 fields. The career intention comparison includes 417 respondents.
+
+### Statistical and Visualization Methods
+
+We used R and the tidyverse packages to prepare and analyze the data (R Core Team, 2026; Wickham et al., 2019). For categorical variables, we calculated frequencies and percentages. We used conditional percentages within displacement groups to compare functional difficulty. For quantitative variables, we calculated the mean and median to describe the center, standard deviation (SD) and interquartile range (IQR) to describe variability, and quartiles, minimum and maximum to describe the position and range of observations. The IQR is the difference between the third and first quartiles. Potential outliers were identified using the 1.5 × IQR rule and retained because unusual scores may represent valid responses.
+
+We used histograms to examine the distributions of scores, boxplots to compare medians, variability and potential outliers, and bar charts to compare categorical frequencies and percentages. For Research Question 1, we used facet_grid() to display anxiety and depression by displacement status in four panels. For Research Question 2, we used a scatterplot to examine the relationship between anxiety and depression and facet_wrap() to compare score distributions across career intention and institutional support categories. Pearson’s correlation coefficient measures the direction and strength of a linear relationship; Spearman’s rank correlation coefficient measures a monotonic relationship. We used both to examine whether the association was consistent across the two measures.
+
+{{< pagebreak >}}
+
+## RESULTS
+
+### Overall distributions
+
+Table 1 and Figure 1 summarize the mental health scores for all 430 respondents. The mean anxiety score was 9.54, and the mean depression score was 10.66. The corresponding medians were 9 and 10. The scores cover the full possible ranges, indicating considerable differences in symptom severity among respondents.
+
+Table 1. Overall descriptive statistics for anxiety and depression
+
+| Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- |
+| GAD-7 | 430 | 9.54 | 9 | 5.52 | 7 | 0–21 |
+| PHQ-8 | 430 | 10.66 | 10 | 5.99 | 9 | 0–24 |
+
+Figure 1. Distributions of anxiety and depression scores
+
+![](figure_1.png){width="85%"}
+
+{{< pagebreak >}}
+
+### Research Question 1
+
+How do anxiety and depression scores differ by displacement status and level of functional difficulty?
+
+We used GAD-7 and PHQ-8 scores, displacement status, and functional difficulty. Table 2 indicates that displaced staff had higher mean and median scores for both mental health indicators. The mean anxiety score was 10.42 for displaced staff compared with 8.84 for non-displaced staff. The corresponding depression means were 11.23 and 10.21. The IQRs were also larger for displaced staff, indicating greater variability in the middle 50% of scores.
+
+Table 2. Mental health scores by displacement status
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Non-displaced | GAD-7 | 239 | 8.84 | 8 | 5.24 | 7.5 | 0–21 |
+| Non-displaced | PHQ-8 | 239 | 10.21 | 9 | 5.83 | 8 | 0–24 |
+| Displaced | GAD-7 | 191 | 10.42 | 10 | 5.75 | 9 | 0–21 |
+| Displaced | PHQ-8 | 191 | 11.23 | 10 | 6.15 | 9 | 0–24 |
+
+Table 3 shows that 27.2% of displaced staff reported very or extremely difficult functioning, compared with 17.6% of non-displaced staff. The percentages were calculated within each displacement group.
+
+Table 3. Functional difficulty by displacement status: counts and row percentages
+
+| Displacement | Not difficult | Somewhat | Very | Extremely | Total |
+| --- | --- | --- | --- | --- | --- |
+| Non-displaced | 48 (20.1%) | 149 (62.3%) | 26 (10.9%) | 16 (6.7%) | 239 |
+| Displaced | 36 (18.8%) | 103 (53.9%) | 32 (16.8%) | 20 (10.5%) | 191 |
+
+Figure 2 shows that median scores increase with functional difficulty in both displacement groups. The black diamonds represent means. Several potential outliers appear, and the spread of scores differs across categories. Overall, greater functional difficulty is associated with higher anxiety and depression scores regardless of displacement status.
+
+Figure 2. Mental health scores by functional difficulty and displacement
+
+![](figure_2.png){width="85%"}
+
+{{< pagebreak >}}
+
+### Research Question 2
+
+How are anxiety and depression related, and how do scores vary with career change intentions and institutional support?
+
+We used anxiety and depression scores, career change intention, institutional support, importance of support, availability of university programs, and accessibility of psychological support. Figure 3 indicates a strong positive relationship between anxiety and depression. Pearson’s correlation coefficient was 0.806, and Spearman’s rank correlation coefficient was 0.791. Both measures indicate that respondents with higher anxiety scores tend to have higher depression scores. The fitted line illustrates the positive linear trend.
+
+Figure 3. Relationship between anxiety and depression scores
+
+![](figure_3.png){width="85%"}
+
+We also examined the differences in scores by career change intention. As shown in Table 4 and Figure 4, both mean and median scores increase as thoughts about changing careers become more frequent. Mean anxiety increased from 6.51 to 13.18, and mean depression increased from 7.06 to 15.62 between the two endpoint groups. The boxplots indicate variability within each category. Thirteen respondents who preferred not to disclose their intentions were excluded from this comparison only.
+
+Table 4. Mental health scores by career change intention
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Almost never | GAD-7 | 118 | 6.51 | 6 | 4.82 | 5 | 0–21 |
+| Almost never | PHQ-8 | 118 | 7.06 | 6 | 5.46 | 4.75 | 0–24 |
+| Rarely | GAD-7 | 103 | 9.39 | 8 | 5.17 | 7 | 0–21 |
+| Rarely | PHQ-8 | 103 | 10.04 | 9 | 5.48 | 8 | 0–24 |
+| Often | GAD-7 | 130 | 10.55 | 10 | 4.81 | 6 | 0–21 |
+| Often | PHQ-8 | 130 | 11.98 | 11 | 5.08 | 7.75 | 2–24 |
+| Extremely often/always | GAD-7 | 66 | 13.18 | 13 | 5.78 | 9.75 | 2–21 |
+| Extremely often/always | PHQ-8 | 66 | 15.62 | 15.5 | 5.21 | 8 | 3–24 |
+
+Figure 4. Mental health scores by career change intention
+
+![](figure_4.png){width="85%"}
+
+{{< pagebreak >}}
+
+Table 5 and Figure 5 indicate that academic staff who reported high institutional support had lower anxiety and depression scores. Mean anxiety decreased from 11.01 in the low-support group to 6.19 in the high-support group. Mean depression decreased from 13.34 to 6.39. The high-support group had smaller IQRs than the low-support group for both outcomes. However, several high-score outliers were still present. This indicates that some staff reported substantial symptoms despite high perceived support.
+
+Table 5. Mental health scores by perceived institutional support
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | GAD-7 | 159 | 11.01 | 10 | 5.46 | 7 | 0–21 |
+| Low | PHQ-8 | 159 | 13.34 | 13 | 5.70 | 9 | 0–24 |
+| Moderate | GAD-7 | 167 | 10.23 | 10 | 5.18 | 8 | 0–21 |
+| Moderate | PHQ-8 | 167 | 10.76 | 10 | 5.37 | 7 | 2–24 |
+| High | GAD-7 | 104 | 6.19 | 5.5 | 4.77 | 6 | 0–19 |
+| High | PHQ-8 | 104 | 6.39 | 6 | 4.86 | 5 | 0–22 |
+
+Figure 5. Mental health scores by institutional support
+
+![](figure_5.png){width="85%"}
+
+We observed a gap between the reported importance of psychological support and its availability and effectiveness. Ninety percent of respondents considered support important or very important, while 39.1% reported low accessibility. Figure 6 shows that only 21.9% reported effective university support programs, 29.1% did not know whether programs were available, 24.2% reported ineffective programs, and 23.7% reported that programs were needed but unavailable.
+
+Figure 6. Availability and perceived effectiveness of university support programs
+
+![](figure_6.png){width="85%"}
+
+{{< pagebreak >}}
+
+## CONCLUSIONS
+
+Based on our analysis, we observed that displaced academic staff reported higher average anxiety and depression scores than non-displaced staff. Greater functional difficulty was associated with higher mental health scores in both groups. These findings answer our first research question and indicate the importance of considering daily functioning when identifying staff who may need additional support.
+
+In response to our second research question, we found a strong positive relationship between anxiety and depression. Higher scores were observed among academic staff who more frequently considered changing careers and among those who reported lower institutional support. We also identified a considerable gap between the reported need for psychological support and the availability of effective programs.
+
+Based on these findings, we recommend that universities improve access to psychological services, provide clear information about available programs, and pay particular attention to academic staff experiencing substantial functional difficulties. Supporting academic staff may help universities maintain educational continuity during prolonged wartime conditions.
+
+Our study has limitations. The data are self-reported and were collected through a cross-sectional survey. We cannot determine whether displacement or institutional support caused the observed differences, or estimate changes in mental health from before the war. Our findings describe associations among the surveyed academic staff rather than establish cause-and-effect relationships.
+
+{{< pagebreak >}}
+
+## REFERENCES
+
+Kroenke, K., Strine, T. W., Spitzer, R. L., Williams, J. B. W., Berry, J. T., & Mokdad, A. H. (2009). The PHQ-8 as a measure of current depression in the general population. Journal of Affective Disorders, 114(1-3), 163-173. https://doi.org/10.1016/j.jad.2008.06.026
+
+R Core Team. (2026). R: A language and environment for statistical computing [Computer software]. R Foundation for Statistical Computing. https://www.R-project.org/
+
+Spitzer, R. L., Kroenke, K., Williams, J. B. W., & Löwe, B. (2006). A brief measure for assessing generalized anxiety disorder: The GAD-7. Archives of Internal Medicine, 166(10), 1092-1097. https://doi.org/10.1001/archinte.166.10.1092
+
+Tsybuliak, N., Popova, A., Lopatina, H., & Suchikova, Y. (2026). Mental health of academic staff in Ukraine during the full-scale war (Version 1.0) [Data set and codebook]. Zenodo. https://doi.org/10.5281/zenodo.20203266
+
+Wickham, H., Averick, M., Bryan, J., Chang, W., McGowan, L. D., François, R., Grolemund, G., Hayes, A., Henry, L., Hester, J., Kuhn, M., Pedersen, T. L., Miller, E., Bache, S. M., Müller, K., Ooms, J., Robinson, D., Seidel, D. P., Spinu, V., . . . Yutani, H. (2019). Welcome to the tidyverse. Journal of Open Source Software, 4(43), 1686. https://doi.org/10.21105/joss.01686
+
+## CONTRIBUTION STATEMENTS
+
+Frank Hanagan: Developed Research Question 1 and its methods and results; prepared the project title and outline.
+
+Natalya V. Kutsevalova: Developed Research Question 2 and its methods and results; prepared the conclusions.
+
+Report-specific writing and review contributions, including references, appendices and glossary, must be confirmed by both group members before submission.
+
+{{< pagebreak >}}
+
+## APPENDICES
+
+### Appendix A: R Code
+
+```{r}
+#| eval: false
+#------------------------------------------------------------
+# MA610: Introduction to Data Science
+# Final Group Project - Fall 2026
+#
+# Mental Health of Academic Staff in Ukraine
+# During the Full-Scale War
+#------------------------------------------------------------
+
+#------------------------------------------------------------
+# 1. Loading required packages
+#------------------------------------------------------------
+
+library(tidyverse)
+library(janitor)
+
+ukraine_blue <- "#0057B7"
+ukraine_yellow <- "#FFD700"
+
+#------------------------------------------------------------
+# 2. Importing the original dataset
+#------------------------------------------------------------
+
+# 2.1 Data source:
+# 2.2 https://zenodo.org/records/20203266
+
+data_file <- "MA610-mental_health_academic_staff_ukraine_public_use-Fall26.csv"
+if (!file.exists(data_file)) {
+  stop("Place the original CSV dataset in the same folder as this QMD file.")
+}
+ukraine_raw <- read_csv(data_file, show_col_types = FALSE)
+
+# 2.3 Standardizing variable names
+ukraine_raw <- ukraine_raw %>%
+  clean_names()
+
+# 2.4 Examining the imported dataset
+print(dim(ukraine_raw))
+print(names(ukraine_raw))
+print(head(ukraine_raw))
+str(ukraine_raw)
+
+# 2.5 Summary of the original dataset
+print(summary(ukraine_raw))
+
+#------------------------------------------------------------
+# 3. Checking data quality
+#------------------------------------------------------------
+
+# 3.1 Total number of missing values
+print(sum(is.na(ukraine_raw)))
+
+# 3.2 Number of missing values in each variable
+print(colSums(is.na(ukraine_raw)))
+
+# 3.3 Number of duplicate observations
+print(sum(duplicated(ukraine_raw)))
+
+# 3.4 Number of duplicate respondent IDs
+print(sum(duplicated(ukraine_raw$respondent_id)))
+
+# 3.5 Number of unique respondents
+print(n_distinct(ukraine_raw$respondent_id))
+
+#------------------------------------------------------------
+# 4. Selecting variables for analysis
+#------------------------------------------------------------
+
+ukraine <- ukraine_raw %>%
+  select(
+    respondent_id,
+    age_group_public,
+    gender,
+    displacement_public,
+    gad7_total,
+    phq8_total,
+    functional_difficulty,
+    career_change_intention,
+    institutional_support_rating,
+    support_importance,
+    university_support_programs,
+    psychological_support_accessibility_rating
+  )
+
+# 4.1 Examining the selected dataset
+print(dim(ukraine))
+str(ukraine)
+
+# 4.2 Checking for missing values
+print(colSums(is.na(ukraine)))
+
+#------------------------------------------------------------
+# 5. Examining unusual values and categorical levels
+#------------------------------------------------------------
+
+# 5.1 Examining the range of anxiety scores
+print(range(ukraine$gad7_total))
+
+# 5.2 Examining the range of depression scores
+print(range(ukraine$phq8_total))
+
+# 5.3 Checking for anxiety scores outside the valid range
+print(sum(ukraine$gad7_total < 0 |
+      ukraine$gad7_total > 21))
+
+# 5.4 Checking for depression scores outside the valid range
+print(sum(ukraine$phq8_total < 0 |
+      ukraine$phq8_total > 24))
+
+# 5.5 Examining categorical variables
+print(table(ukraine$age_group_public))
+print(table(ukraine$gender))
+print(table(ukraine$displacement_public))
+print(table(ukraine$functional_difficulty))
+print(table(ukraine$career_change_intention))
+print(table(ukraine$institutional_support_rating))
+print(table(ukraine$support_importance))
+print(table(ukraine$psychological_support_accessibility_rating))
+print(table(ukraine$university_support_programs))
+
+#------------------------------------------------------------
+# 6. Converting demographic variables into factors
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    age_group_public = factor(
+      age_group_public,
+      levels = c("le_45", "ge_46"),
+      labels = c("45 or younger", "46 or older"),
+      ordered = TRUE
+    ),
+    
+    gender = factor(
+      gender,
+      levels = c("female", "male"),
+      labels = c("Female", "Male")
+    ),
+    
+    displacement_public = factor(
+      displacement_public,
+      levels = c("stayed", "displaced"),
+      labels = c("Non-displaced", "Displaced")
+    )
+  )
+
+#------------------------------------------------------------
+# 6.1 Recoding functional difficulty
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    functional_difficulty = factor(
+      functional_difficulty,
+      levels = c(0, 1, 2, 3),
+      labels = c(
+        "Not difficult",
+        "Somewhat difficult",
+        "Very difficult",
+        "Extremely difficult"
+      ),
+      ordered = TRUE
+    )
+  )
+
+# 6.2 Verifying the transformation
+print(table(ukraine$functional_difficulty, useNA = "ifany"))
+
+#------------------------------------------------------------
+# 6.3 Recoding career change intention
+#------------------------------------------------------------
+
+# 6.4 Constructing an ordinal variable for career change intention
+# 6.5 Code 99 represents "Prefer not to say"
+ukraine <- ukraine %>%
+  mutate(
+    career_change_ordinal = case_when(
+      career_change_intention == 99 ~ NA_real_,
+      TRUE ~ career_change_intention
+    )
+  )
+
+# 6.6 Converting the constructed variable into an ordered factor
+ukraine <- ukraine %>%
+  mutate(
+    career_change_ordinal = factor(
+      career_change_ordinal,
+      levels = c(0, 1, 2, 3),
+      labels = c(
+        "Almost never",
+        "Rarely",
+        "Often",
+        "Extremely often/always"
+      ),
+      ordered = TRUE
+    )
+  )
+
+# 6.7 Preserving all original response categories
+ukraine <- ukraine %>%
+  mutate(
+    career_change_intention = factor(
+      career_change_intention,
+      levels = c(0, 1, 2, 3, 99),
+      labels = c(
+        "Almost never",
+        "Rarely",
+        "Often",
+        "Extremely often/always",
+        "Prefer not to say"
+      )
+    )
+  )
+
+# 6.8 Verifying both variables
+print(table(ukraine$career_change_intention, useNA = "ifany"))
+print(table(ukraine$career_change_ordinal, useNA = "ifany"))
+
+#------------------------------------------------------------
+# 6.9 Constructing institutional support level
+#------------------------------------------------------------
+
+# 6.10 Combining six original levels into three categories
+
+ukraine <- ukraine %>%
+  mutate(
+    institutional_support_level = case_when(
+      institutional_support_rating %in% c(0, 1) ~ "Low",
+      institutional_support_rating %in% c(2, 3) ~ "Moderate",
+      institutional_support_rating %in% c(4, 5) ~ "High",
+      TRUE ~ NA_character_
+    )
+  )
+
+# 6.11 Converting the constructed variable into an ordered factor
+
+ukraine <- ukraine %>%
+  mutate(
+    institutional_support_level = factor(
+      institutional_support_level,
+      levels = c("Low", "Moderate", "High"),
+      ordered = TRUE
+    )
+  )
+
+# 6.12 Converting the original rating into an ordered factor
+
+ukraine <- ukraine %>%
+  mutate(
+    institutional_support_rating = factor(
+      institutional_support_rating,
+      levels = 0:5,
+      ordered = TRUE
+    )
+  )
+
+# 6.13 Verifying the transformation
+
+print(table(ukraine$institutional_support_rating,
+      ukraine$institutional_support_level,
+      useNA = "ifany"))
+#------------------------------------------------------------
+# 6.14 Recoding importance of support
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    support_importance = factor(
+      support_importance,
+      levels = c(0, 1, 2, 3, 4),
+      labels = c(
+        "Absolutely not important",
+        "Not important",
+        "Neutral",
+        "Important",
+        "Very important"
+      ),
+      ordered = TRUE
+    )
+  )
+
+# 6.15 Verifying the transformation
+print(table(ukraine$support_importance, useNA = "ifany"))
+
+#------------------------------------------------------------
+# 6.16 Recoding university support programs
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    university_support_programs = factor(
+      university_support_programs,
+      levels = c(0, 1, 2, 3, 99),
+      labels = c(
+        "No and not needed",
+        "No but needed",
+        "Yes but ineffective",
+        "Yes and effective",
+        "Do not know"
+      )
+    )
+  )
+
+# 6.17 Verifying the transformation
+print(table(ukraine$university_support_programs,
+      useNA = "ifany"))
+
+#------------------------------------------------------------
+# 6.18 Constructing psychological support accessibility level
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    psychological_support_accessibility_level = case_when(
+      psychological_support_accessibility_rating %in%
+        c(0, 1) ~ "Low",
+      
+      psychological_support_accessibility_rating %in%
+        c(2, 3) ~ "Moderate",
+      
+      psychological_support_accessibility_rating %in%
+        c(4, 5) ~ "High",
+      
+      TRUE ~ NA_character_
+    )
+  )
+
+# 6.19 Converting the constructed variable into an ordered factor
+ukraine <- ukraine %>%
+  mutate(
+    psychological_support_accessibility_level = factor(
+      psychological_support_accessibility_level,
+      levels = c("Low", "Moderate", "High"),
+      ordered = TRUE
+    )
+  )
+
+# 6.20 Converting the original rating into an ordered factor
+ukraine <- ukraine %>%
+  mutate(
+    psychological_support_accessibility_rating = factor(
+      psychological_support_accessibility_rating,
+      levels = 0:5,
+      ordered = TRUE
+    )
+  )
+
+# 6.21 Verifying the transformation
+print(table(
+  ukraine$psychological_support_accessibility_rating,
+  ukraine$psychological_support_accessibility_level,
+  useNA = "ifany"
+))
+
+#------------------------------------------------------------
+# 6.22 Constructing anxiety and depression severity variables
+#------------------------------------------------------------
+
+ukraine <- ukraine %>%
+  mutate(
+    anxiety_severity = case_when(
+      gad7_total >= 0  & gad7_total <= 4  ~ "Minimal",
+      gad7_total >= 5  & gad7_total <= 9  ~ "Mild",
+      gad7_total >= 10 & gad7_total <= 14 ~ "Moderate",
+      gad7_total >= 15 & gad7_total <= 21 ~ "Severe",
+      TRUE ~ NA_character_
+    ),
+    
+    depression_severity = case_when(
+      phq8_total >= 0  & phq8_total <= 4  ~ "Minimal",
+      phq8_total >= 5  & phq8_total <= 9  ~ "Mild",
+      phq8_total >= 10 & phq8_total <= 14 ~ "Moderate",
+      phq8_total >= 15 & phq8_total <= 19 ~ "Moderately severe",
+      phq8_total >= 20 & phq8_total <= 24 ~ "Severe",
+      TRUE ~ NA_character_
+    )
+  )
+
+# 6.23 Converting constructed variables into ordered factors
+ukraine <- ukraine %>%
+  mutate(
+    anxiety_severity = factor(
+      anxiety_severity,
+      levels = c(
+        "Minimal",
+        "Mild",
+        "Moderate",
+        "Severe"
+      ),
+      ordered = TRUE
+    ),
+    
+    depression_severity = factor(
+      depression_severity,
+      levels = c(
+        "Minimal",
+        "Mild",
+        "Moderate",
+        "Moderately severe",
+        "Severe"
+      ),
+      ordered = TRUE
+    )
+  )
+
+# 6.24 Verifying constructed variables
+print(table(ukraine$anxiety_severity, useNA = "ifany"))
+print(table(ukraine$depression_severity, useNA = "ifany"))
+
+#------------------------------------------------------------
+# 6.25 Verifying the prepared dataset
+#------------------------------------------------------------
+
+# 6.26 Dimensions before and after data preparation
+print(dim(ukraine_raw))
+print(dim(ukraine))
+
+# 6.27 Examining variable names and types
+print(names(ukraine))
+str(ukraine)
+
+# 6.28 Checking for missing values
+print(colSums(is.na(ukraine)))
+
+# 6.29 Checking for duplicate observations
+print(sum(duplicated(ukraine)))
+
+# 6.30 Checking for duplicate respondent IDs
+print(sum(duplicated(ukraine$respondent_id)))
+
+# 6.31 Number of unique respondents
+print(n_distinct(ukraine$respondent_id))
+
+#------------------------------------------------------------
+# 7. Descriptive statistics for categorical variables
+#------------------------------------------------------------
+
+categorical_long <- ukraine %>%
+  select(
+    age_group_public,
+    gender,
+    displacement_public,
+    functional_difficulty,
+    career_change_intention,
+    institutional_support_level,
+    support_importance,
+    university_support_programs,
+    psychological_support_accessibility_level,
+    anxiety_severity,
+    depression_severity
+  ) %>%
+  mutate(across(everything(), as.character)) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "variable",
+    values_to = "category"
+  )
+
+# 7.1 Calculating frequencies and percentages
+categorical_statistics <- categorical_long %>%
+  group_by(variable, category) %>%
+  summarize(
+    frequency = n(),
+    .groups = "drop"
+  ) %>%
+  group_by(variable) %>%
+  mutate(
+    percentage = round(
+      frequency / sum(frequency) * 100, 2
+    )
+  ) %>%
+  ungroup()
+
+# 7.2 Displaying all descriptive statistics
+print(categorical_statistics, n = Inf, width = Inf)
+
+
+# 7.3 Verifying the total frequency and percentage
+# 7.4 for each categorical variable
+
+print(categorical_statistics %>%
+  group_by(variable) %>%
+  summarize(
+    total_frequency = sum(frequency),
+    total_percentage = sum(percentage),
+    .groups = "drop"
+  ))
+
+#------------------------------------------------------------
+# 8. Quantitative descriptive statistics and exploratory data analysis
+#------------------------------------------------------------
+
+ukraine_long <- ukraine %>%
+  pivot_longer(
+    cols = c(gad7_total, phq8_total),
+    names_to = "mental_health_indicator",
+    values_to = "score"
+  ) %>%
+  mutate(
+    mental_health_indicator = factor(
+      mental_health_indicator,
+      levels = c("gad7_total", "phq8_total"),
+      labels = c(
+        "Anxiety (GAD-7)",
+        "Depression (PHQ-8)"
+      )
+    )
+  )
+
+print(dim(ukraine_long))
+print(head(ukraine_long))
+
+#------------------------------------------------------------
+# 8.1 Descriptive statistics for quantitative variables
+#------------------------------------------------------------
+
+descriptive_statistics <- ukraine_long %>%
+  group_by(mental_health_indicator) %>%
+  summarize(
+    n = sum(!is.na(score)),
+    mean = mean(score, na.rm = TRUE),
+    median = median(score, na.rm = TRUE),
+    sd = sd(score, na.rm = TRUE),
+    min = min(score, na.rm = TRUE),
+    Q1 = quantile(score, 0.25, na.rm = TRUE),
+    Q3 = quantile(score, 0.75, na.rm = TRUE),
+    max = max(score, na.rm = TRUE),
+    IQR = IQR(score, na.rm = TRUE),
+    range = max(score, na.rm = TRUE) -
+      min(score, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+print(as.data.frame(descriptive_statistics))
+
+#------------------------------------------------------------
+# 8.2 Histograms of anxiety and depression scores
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long,
+  aes(
+    x = score,
+    fill = mental_health_indicator,
+    color = mental_health_indicator
+  )
+) +
+  geom_histogram(
+    binwidth = 1,
+    boundary = -0.5,
+    linewidth = 0.4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Anxiety (GAD-7)" = ukraine_blue,
+      "Depression (PHQ-8)" = ukraine_yellow
+    )
+  ) +
+  scale_color_manual(
+    values = c(
+      "Anxiety (GAD-7)" = ukraine_yellow,
+      "Depression (PHQ-8)" = ukraine_blue
+    )
+  ) +
+  facet_wrap(
+    ~ mental_health_indicator,
+    scales = "free_x",
+    ncol = 2
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Distribution of Anxiety and Depression Scores",
+    subtitle = "Academic Staff in Ukraine",
+    x = "Mental Health Score",
+    y = "Frequency"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold"),
+    legend.position = "none"
+  ))
+#------------------------------------------------------------
+# 8.3 Boxplots of anxiety and depression scores
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long,
+  aes(
+    x = mental_health_indicator,
+    y = score,
+    fill = mental_health_indicator
+  )
+) +
+  geom_boxplot(
+    width = 0.5,
+    alpha = 0.75
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 18,
+    size = 3,
+    color = "black"
+  ) +
+  scale_fill_manual(
+    values = c(ukraine_blue, ukraine_yellow)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Anxiety and Depression Scores",
+    subtitle = "Black diamonds represent mean scores",
+    x = NULL,
+    y = "Mental Health Score"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 8.4 Identifying potential outliers
+#------------------------------------------------------------
+
+outlier_statistics <- ukraine_long %>%
+  group_by(mental_health_indicator) %>%
+  summarize(
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    IQR = IQR(score),
+    lower_fence = Q1 - 1.5 * IQR,
+    upper_fence = Q3 + 1.5 * IQR,
+    lower_outliers = sum(score < lower_fence),
+    upper_outliers = sum(score > upper_fence),
+    total_outliers = lower_outliers + upper_outliers,
+    .groups = "drop"
+  )
+
+print(as.data.frame(outlier_statistics))
+
+#------------------------------------------------------------
+# 8.5 Distribution of anxiety severity
+#------------------------------------------------------------
+
+anxiety_summary <- categorical_statistics %>%
+  filter(variable == "anxiety_severity") %>%
+  transmute(anxiety_severity = factor(category,
+    levels = levels(ukraine$anxiety_severity)), frequency, percentage) %>%
+  arrange(anxiety_severity)
+
+print(as.data.frame(anxiety_summary))
+
+print(ggplot(
+  anxiety_summary,
+  aes(
+    x = anxiety_severity,
+    y = percentage,
+    fill = anxiety_severity
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(percentage, "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 50),
+    breaks = seq(0, 50, by = 10)
+  ) +
+  labs(
+    title = "Distribution of Anxiety Severity",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Anxiety Severity (GAD-7)",
+    y = "Percentage of Respondents"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 8.6 Distribution of depression severity
+#------------------------------------------------------------
+
+depression_summary <- categorical_statistics %>%
+  filter(variable == "depression_severity") %>%
+  transmute(depression_severity = factor(category,
+    levels = levels(ukraine$depression_severity)), frequency, percentage) %>%
+  arrange(depression_severity)
+
+print(as.data.frame(depression_summary))
+
+print(ggplot(
+  depression_summary,
+  aes(
+    x = depression_severity,
+    y = percentage,
+    fill = depression_severity
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(percentage, "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#D57B53",
+      "#C65C55"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 50),
+    breaks = seq(0, 50, by = 10)
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Minimal",
+      "Mild",
+      "Moderate",
+      "Moderately\nsevere",
+      "Severe"
+    )
+  ) +
+  labs(
+    title = "Distribution of Depression Severity",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Depression Severity (PHQ-8)",
+    y = "Percentage of Respondents"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ))
+#------------------------------------------------------------
+# 8.7 Distribution of functional difficulty
+#------------------------------------------------------------
+
+functional_summary <- categorical_statistics %>%
+  filter(variable == "functional_difficulty") %>%
+  transmute(functional_difficulty = factor(category,
+    levels = levels(ukraine$functional_difficulty)), frequency, percentage) %>%
+  arrange(functional_difficulty)
+
+print(as.data.frame(functional_summary))
+
+print(ggplot(
+  functional_summary,
+  aes(
+    x = functional_difficulty,
+    y = percentage,
+    fill = functional_difficulty
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(percentage, "%")),
+    vjust = -0.5,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 70),
+    breaks = seq(0, 70, by = 10)
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Not\ndifficult",
+      "Somewhat\ndifficult",
+      "Very\ndifficult",
+      "Extremely\ndifficult"
+    )
+  ) +
+  labs(
+    title = "Distribution of Functional Difficulty",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Level of Functional Difficulty",
+    y = "Percentage of Respondents"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 9. Research Question 1: Displacement and functional difficulty
+#------------------------------------------------------------
+
+displacement_statistics <- ukraine_long %>%
+  group_by(
+    displacement_public,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(displacement_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 9.1 Comparing anxiety and depression scores by displacement status
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long,
+  aes(
+    x = displacement_public,
+    y = score,
+    fill = displacement_public
+  )
+) +
+  geom_boxplot(
+    width = 0.55,
+    alpha = 0.75
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 18,
+    size = 3,
+    color = "black"
+  ) +
+  facet_wrap(
+    ~ mental_health_indicator,
+    ncol = 2
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Non-displaced" = ukraine_blue,
+      "Displaced" = ukraine_yellow
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Anxiety and Depression by Displacement Status",
+    subtitle = "Black diamonds represent mean scores",
+    x = "Displacement Status",
+    y = "Mental Health Score"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 9.2 Descriptive statistics by functional difficulty
+#------------------------------------------------------------
+
+functional_statistics <- ukraine_long %>%
+  group_by(
+    functional_difficulty,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(functional_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+#------------------------------------------------------------
+# 9.3 Contingency table of displacement status and functional difficulty
+#------------------------------------------------------------
+
+functional_table <- table(
+  ukraine$displacement_public,
+  ukraine$functional_difficulty
+)
+print(functional_table)
+
+combined_statistics <- ukraine_long %>%
+  group_by(
+    displacement_public,
+    functional_difficulty,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(combined_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 9.4 Comparing mental health scores by displacement status and functional difficulty
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long,
+  aes(
+    x = functional_difficulty,
+    y = score,
+    fill = functional_difficulty
+  )
+) +
+  geom_boxplot(
+    width = 0.6,
+    alpha = 0.75
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 18,
+    size = 2.5,
+    color = "black"
+  ) +
+  facet_grid(
+    mental_health_indicator ~ displacement_public
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Not\ndifficult",
+      "Somewhat\ndifficult",
+      "Very\ndifficult",
+      "Extremely\ndifficult"
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Mental Health Scores and Functional Difficulty",
+    subtitle = "Comparison by displacement status",
+    x = "Level of Functional Difficulty",
+    y = "Mental Health Score"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(size = 9)
+  ))
+
+# 9.5 Calculating conditional percentages of functional
+# 9.6 difficulty within each displacement group
+print(round(prop.table(functional_table, margin = 1) * 100, 2))
+
+#------------------------------------------------------------
+# 10. Research Question 2: Mental health, career intentions and support
+#------------------------------------------------------------
+
+# 10.1 Pearson correlation coefficient
+print(cor(
+  ukraine$gad7_total,
+  ukraine$phq8_total,
+  method = "pearson"
+))
+
+# 10.2 Spearman rank correlation coefficient
+print(cor(
+  ukraine$gad7_total,
+  ukraine$phq8_total,
+  method = "spearman"
+))
+
+#------------------------------------------------------------
+# 10.3 Scatterplot of anxiety and depression scores
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine,
+  aes(x = gad7_total, y = phq8_total)
+) +
+  geom_jitter(
+    position = position_jitter(
+      width = 0.15,
+      height = 0.15,
+      seed = 123
+    ),
+    color = ukraine_blue,
+    alpha = 0.5,
+    size = 2
+  ) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "gray25",
+    linewidth = 2
+  ) +
+  geom_smooth(
+    method = "lm", formula = y ~ x, se = FALSE,
+    color = ukraine_yellow, linewidth = 1
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 21, by = 3)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Relationship Between Anxiety and Depression",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Anxiety Score (GAD-7)",
+    y = "Depression Score (PHQ-8)"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 10.4 Mental health scores by career change intention
+#------------------------------------------------------------
+
+career_statistics <- ukraine_long %>%
+  filter(!is.na(career_change_ordinal)) %>%
+  group_by(
+    career_change_ordinal,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(career_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 10.5 Mental health scores by institutional support level
+#------------------------------------------------------------
+
+support_statistics <- ukraine_long %>%
+  group_by(
+    institutional_support_level,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(support_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 10.6 Comparing anxiety and depression scores by career change intention
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long %>%
+    filter(!is.na(career_change_ordinal)),
+  aes(
+    x = career_change_ordinal,
+    y = score,
+    fill = career_change_ordinal
+  )
+) +
+  geom_boxplot(
+    width = 0.6,
+    alpha = 0.75
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 18,
+    size = 3,
+    color = "black"
+  ) +
+  facet_wrap(
+    ~ mental_health_indicator,
+    ncol = 2
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_x_discrete(
+    labels = c(
+      "Almost\nnever",
+      "Rarely",
+      "Often",
+      "Extremely\noften/always"
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Mental Health Scores and Career Change Intentions",
+    subtitle = "Academic Staff in Ukraine (n = 417)",
+    x = "Frequency of Thoughts About Changing Jobs",
+    y = "Mental Health Score",
+    caption = "Black diamonds represent mean scores."
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(size = 9)
+  ))
+
+#------------------------------------------------------------
+# 10.7 Comparing anxiety and depression scores by institutional support level
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine_long,
+  aes(
+    x = institutional_support_level,
+    y = score,
+    fill = institutional_support_level
+  )
+) +
+  geom_boxplot(
+    width = 0.6,
+    alpha = 0.75
+  ) +
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 18,
+    size = 3,
+    color = "black"
+  ) +
+  facet_wrap(
+    ~ mental_health_indicator,
+    ncol = 2
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Low" = "#C65C55",
+      "Moderate" = "#FFD700",
+      "High" = "#529580"
+    )
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Mental Health Scores and Institutional Support",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Perceived Institutional Support Level",
+    y = "Mental Health Score",
+    caption = "Black diamonds represent mean scores."
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 10.8 Relationship between institutional support and career change intentions
+#------------------------------------------------------------
+
+support_career_table <- table(
+  ukraine$institutional_support_level,
+  ukraine$career_change_ordinal
+)
+
+# 10.9 Contingency table
+print(support_career_table)
+
+# 10.10 Marginal frequencies
+print(addmargins(support_career_table))
+
+# 10.11 Conditional percentages within each support level
+print(round(
+  prop.table(support_career_table, margin = 1) * 100,
+  2
+))
+
+#------------------------------------------------------------
+# 10.12 Distribution of career change intentions within each institutional support level
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine %>%
+    filter(!is.na(career_change_ordinal)),
+  aes(
+    x = institutional_support_level,
+    fill = career_change_ordinal
+  )
+) +
+  geom_bar(
+    position = "fill",
+    width = 0.65,
+    color = "white"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::percent_format(accuracy = 1),
+    breaks = seq(0, 1, by = 0.2)
+  ) +
+  labs(
+    title = "Career Change Intentions by Institutional Support",
+    subtitle = "Academic Staff in Ukraine (n = 417)",
+    x = "Perceived Institutional Support Level",
+    y = "Percentage of Respondents",
+    fill = "Career Change Intention"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    plot.title = element_text(face = "bold"),
+    legend.position = "bottom",
+    legend.title = element_text(face = "bold")
+  ) +
+  guides(
+    fill = guide_legend(nrow = 2)
+  ))
+
+#------------------------------------------------------------
+# 10.13 Combined descriptive statistics for Research Question 2
+#------------------------------------------------------------
+
+support_career_statistics <- ukraine_long %>%
+  filter(!is.na(career_change_ordinal)) %>%
+  group_by(
+    institutional_support_level,
+    career_change_ordinal,
+    mental_health_indicator
+  ) %>%
+  summarize(
+    n = n(),
+    mean = mean(score),
+    median = median(score),
+    sd = sd(score),
+    min = min(score),
+    Q1 = quantile(score, 0.25),
+    Q3 = quantile(score, 0.75),
+    max = max(score),
+    IQR = IQR(score),
+    .groups = "drop"
+  )
+
+print(support_career_statistics %>%
+  mutate(across(where(is.numeric), ~ round(.x, 2))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 10.14 Correlation analysis by institutional support and career change intention
+#------------------------------------------------------------
+
+grouped_correlation <- ukraine %>%
+  filter(!is.na(career_change_ordinal)) %>%
+  group_by(
+    institutional_support_level,
+    career_change_ordinal
+  ) %>%
+  summarize(
+    n = n(),
+    pearson_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "pearson"
+    ),
+    spearman_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "spearman"
+    ),
+    .groups = "drop"
+  )
+
+print(grouped_correlation %>%
+  mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 10.15 Relationship between anxiety and depression by institutional support level
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine,
+  aes(
+    x = gad7_total,
+    y = phq8_total,
+    color = institutional_support_level
+  )
+) +
+  geom_jitter(
+    position = position_jitter(
+      width = 0.15,
+      height = 0.15,
+      seed = 123
+    ),
+    alpha = 0.6,
+    size = 2
+  ) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "black",
+    linewidth = 0.8
+  ) +
+  facet_wrap(
+    ~ institutional_support_level,
+    ncol = 3
+  ) +
+  scale_color_manual(
+    values = c(
+      "Low" = "#C65C55",
+      "Moderate" = "#FFD700",
+      "High" = "#529580"
+    )
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 21, by = 3)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Anxiety and Depression by Institutional Support",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Anxiety Score (GAD-7)",
+    y = "Depression Score (PHQ-8)"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 10.16 Correlation coefficients by institutional support
+#------------------------------------------------------------
+
+support_correlation <- ukraine %>%
+  group_by(institutional_support_level) %>%
+  summarize(
+    n = n(),
+    pearson_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "pearson"
+    ),
+    spearman_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "spearman"
+    ),
+    .groups = "drop"
+  )
+
+print(support_correlation %>%
+  mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 10.17 Relationship between anxiety and depression by career change intention
+#------------------------------------------------------------
+
+print(ggplot(
+  ukraine %>%
+    filter(!is.na(career_change_ordinal)),
+  aes(
+    x = gad7_total,
+    y = phq8_total,
+    color = career_change_ordinal
+  )
+) +
+  geom_jitter(
+    position = position_jitter(
+      width = 0.15,
+      height = 0.15,
+      seed = 123
+    ),
+    alpha = 0.6,
+    size = 2
+  ) +
+  geom_smooth(
+    method = "lm",
+    formula = y ~ x,
+    se = FALSE,
+    color = "black",
+    linewidth = 0.8
+  ) +
+  facet_wrap(
+    ~ career_change_ordinal,
+    ncol = 2
+  ) +
+  scale_color_manual(
+    values = c(
+      "#529580",
+      "#FFD700",
+      "#DB9953",
+      "#C65C55"
+    )
+  ) +
+  scale_x_continuous(
+    breaks = seq(0, 21, by = 3)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 24, by = 3)
+  ) +
+  labs(
+    title = "Anxiety and Depression by Career Change Intention",
+    subtitle = "Academic Staff in Ukraine (n = 417)",
+    x = "Anxiety Score (GAD-7)",
+    y = "Depression Score (PHQ-8)"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold"),
+    strip.text = element_text(face = "bold")
+  ))
+
+#------------------------------------------------------------
+# 10.18 Correlation coefficients by career change intention
+#------------------------------------------------------------
+
+career_correlation <- ukraine %>%
+  filter(!is.na(career_change_ordinal)) %>%
+  group_by(career_change_ordinal) %>%
+  summarize(
+    n = n(),
+    pearson_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "pearson"
+    ),
+    spearman_r = cor(
+      gad7_total,
+      phq8_total,
+      method = "spearman"
+    ),
+    .groups = "drop"
+  )
+
+print(career_correlation %>%
+  mutate(across(where(is.numeric), ~ round(.x, 4))) %>%
+  as.data.frame())
+
+#------------------------------------------------------------
+# 11. Additional analysis for practical recommendations
+#------------------------------------------------------------
+
+importance_summary <- categorical_statistics %>%
+  filter(variable == "support_importance") %>%
+  transmute(support_importance = factor(category,
+    levels = levels(ukraine$support_importance)), frequency, percentage) %>%
+  arrange(support_importance)
+
+print(as.data.frame(importance_summary))
+
+programs_summary <- categorical_statistics %>%
+  filter(variable == "university_support_programs") %>%
+  transmute(university_support_programs = factor(category,
+    levels = levels(ukraine$university_support_programs)), frequency, percentage) %>%
+  arrange(university_support_programs)
+
+print(as.data.frame(programs_summary))
+
+print(ggplot(
+  programs_summary,
+  aes(
+    x = percentage,
+    y = reorder(university_support_programs, percentage),
+    fill = university_support_programs
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(label = paste0(percentage, "%")),
+    hjust = -0.15,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "No and not needed" = "#A0A0A0",
+      "No but needed" = "#C65C55",
+      "Yes but ineffective" = "#FFD700",
+      "Yes and effective" = "#529580",
+      "Do not know" = "#346686"
+    )
+  ) +
+  scale_x_continuous(
+    limits = c(0, 35),
+    breaks = seq(0, 35, by = 5)
+  ) +
+  labs(
+    title = "University Mental Health Support Programs",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Percentage of Respondents",
+    y = NULL
+  ) +
+  theme_bw(base_size = 13) +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(face = "bold")
+  ))
+
+accessibility_summary <- categorical_statistics %>%
+  filter(variable == "psychological_support_accessibility_level") %>%
+  transmute(psychological_support_accessibility_level = factor(category,
+    levels = levels(ukraine$psychological_support_accessibility_level)), frequency, percentage) %>%
+  arrange(psychological_support_accessibility_level)
+
+print(as.data.frame(accessibility_summary))
+
+support_accessibility_long <- ukraine %>%
+  select(
+    institutional_support_level,
+    psychological_support_accessibility_level
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "support_indicator",
+    values_to = "support_level"
+  ) %>%
+  mutate(
+    support_indicator = factor(
+      support_indicator,
+      levels = c(
+        "institutional_support_level",
+        "psychological_support_accessibility_level"
+      ),
+      labels = c(
+        "Institutional Support",
+        "Psychological Support Accessibility"
+      )
+    )
+  )
+
+support_accessibility_summary <- support_accessibility_long %>%
+  group_by(support_indicator, support_level) %>%
+  summarize(
+    frequency = n(),
+    .groups = "drop"
+  ) %>%
+  group_by(support_indicator) %>%
+  mutate(
+    percentage = round(frequency / sum(frequency) * 100, 2)
+  ) %>%
+  ungroup()
+
+print(as.data.frame(support_accessibility_summary))
+
+print(ggplot(
+  support_accessibility_summary,
+  aes(
+    x = support_level,
+    y = percentage,
+    fill = support_indicator
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.8),
+    width = 0.7, color = "gray30", linewidth = 0.3
+  ) +
+  geom_text(
+    aes(label = paste0(percentage, "%")),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Institutional Support" = ukraine_blue,
+      "Psychological Support Accessibility" = ukraine_yellow
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 50),
+    breaks = seq(0, 50, by = 10)
+  ) +
+  labs(
+    title = "Institutional Support and Psychological Support Accessibility",
+    subtitle = "Academic Staff in Ukraine (n = 430)",
+    x = "Perceived Support Level",
+    y = "Percentage of Respondents",
+    fill = "Support Indicator"
+  ) +
+  theme_bw(base_size = 12) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold")
+  ))
+
+
+```
+
+{{< pagebreak >}}
+
+### Appendix B: R Output
+
+The following tables reproduce selected output documented in the final presentation. Full R console output and plots are generated when the Quarto source is rendered with R and the required packages installed.
+
+Table B1. Overall descriptive statistics
+
+| Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- |
+| GAD-7 | 430 | 9.54 | 9 | 5.52 | 7 | 0–21 |
+| PHQ-8 | 430 | 10.66 | 10 | 5.99 | 9 | 0–24 |
+
+Table B2. Scores by displacement
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Non-displaced | GAD-7 | 239 | 8.84 | 8 | 5.24 | 7.5 | 0–21 |
+| Non-displaced | PHQ-8 | 239 | 10.21 | 9 | 5.83 | 8 | 0–24 |
+| Displaced | GAD-7 | 191 | 10.42 | 10 | 5.75 | 9 | 0–21 |
+| Displaced | PHQ-8 | 191 | 11.23 | 10 | 6.15 | 9 | 0–24 |
+
+Table B3. Scores by functional difficulty
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Not difficult | GAD-7 | 84 | 4.52 | 4 | 3.53 | 4 | 0–15 |
+| Not difficult | PHQ-8 | 84 | 4.87 | 4 | 3.86 | 5 | 0–19 |
+| Somewhat difficult | GAD-7 | 252 | 8.96 | 8 | 4.18 | 5 | 0–21 |
+| Somewhat difficult | PHQ-8 | 252 | 10.03 | 9 | 4.40 | 6 | 0–23 |
+| Very difficult | GAD-7 | 58 | 13.52 | 14 | 4.25 | 4.75 | 2–21 |
+| Very difficult | PHQ-8 | 58 | 15.50 | 16 | 4.18 | 4.75 | 4–24 |
+| Extremely difficult | GAD-7 | 36 | 18.89 | 21 | 3.28 | 3 | 8–21 |
+| Extremely difficult | PHQ-8 | 36 | 20.75 | 21.5 | 3.23 | 4 | 8–24 |
+
+Table B4. Conditional percentages
+
+| Displacement | Not difficult | Somewhat | Very | Extremely | Total |
+| --- | --- | --- | --- | --- | --- |
+| Non-displaced | 48 (20.1%) | 149 (62.3%) | 26 (10.9%) | 16 (6.7%) | 239 |
+| Displaced | 36 (18.8%) | 103 (53.9%) | 32 (16.8%) | 20 (10.5%) | 191 |
+
+Pearson correlation: 0.806; Spearman rank correlation: 0.791.
+
+Table B5. Scores by career intention
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Almost never | GAD-7 | 118 | 6.51 | 6 | 4.82 | 5 | 0–21 |
+| Almost never | PHQ-8 | 118 | 7.06 | 6 | 5.46 | 4.75 | 0–24 |
+| Rarely | GAD-7 | 103 | 9.39 | 8 | 5.17 | 7 | 0–21 |
+| Rarely | PHQ-8 | 103 | 10.04 | 9 | 5.48 | 8 | 0–24 |
+| Often | GAD-7 | 130 | 10.55 | 10 | 4.81 | 6 | 0–21 |
+| Often | PHQ-8 | 130 | 11.98 | 11 | 5.08 | 7.75 | 2–24 |
+| Extremely often/always | GAD-7 | 66 | 13.18 | 13 | 5.78 | 9.75 | 2–21 |
+| Extremely often/always | PHQ-8 | 66 | 15.62 | 15.5 | 5.21 | 8 | 3–24 |
+
+Table B6. Scores by institutional support
+
+| Group | Measure | n | Mean | Median | SD | IQR | Min–max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Low | GAD-7 | 159 | 11.01 | 10 | 5.46 | 7 | 0–21 |
+| Low | PHQ-8 | 159 | 13.34 | 13 | 5.70 | 9 | 0–24 |
+| Moderate | GAD-7 | 167 | 10.23 | 10 | 5.18 | 8 | 0–21 |
+| Moderate | PHQ-8 | 167 | 10.76 | 10 | 5.37 | 7 | 2–24 |
+| High | GAD-7 | 104 | 6.19 | 5.5 | 4.77 | 6 | 0–19 |
+| High | PHQ-8 | 104 | 6.39 | 6 | 4.86 | 5 | 0–22 |
+
+```{r}
+#| echo: false
+#| results: markup
+run_report_analysis()
+```
+
+{{< pagebreak >}}
+
+## GLOSSARY
+
+Association — A relationship between variables that does not necessarily imply causation.
+
+Boxplot — A graph showing the median, quartiles, whiskers and potential outliers.
+
+Conditional percentage — A percentage calculated within a specified group.
+
+Cross-sectional survey — A survey describing respondents at a particular period rather than following changes over time.
+
+Faceting — Displaying separate panels of a graph for different groups.
+
+Functional difficulty — Reported difficulty performing daily activities.
+
+GAD-7 — Seven-item screening measure of anxiety symptoms.
+
+Interquartile range (IQR) — Difference between the third and first quartiles.
+
+Median — Middle value of ordered observations.
+
+Monotonic relationship — A relationship in which values tend to move consistently in one direction.
+
+Ordinal variable — A categorical variable with a meaningful order.
+
+Outlier — An observation unusually distant from the middle of the distribution.
+
+Pearson correlation — Measure of linear association between two quantitative variables.
+
+PHQ-8 — Eight-item screening measure of depression symptoms.
+
+Spearman correlation — Rank-based measure of monotonic association.
+
+Standard deviation (SD) — Measure of the spread of observations around their mean.
